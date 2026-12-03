@@ -451,6 +451,14 @@ class ZoraClient(BizHawkClient):
             except Exception:           # the HUD is optional; tried again next tick
                 pass
 
+    async def publish_applied(self, ctx: BizHawkClientContext, applied: int) -> None:
+        # The tracker reads this key: items the server sent minus the count the save has received are waiting.
+        if getattr(self, "applied_sent", None) == (ctx.slot, applied):
+            return
+        await ctx.send_msgs([{"cmd": "Set", "key": f"fceux_applied_{ctx.team}_{ctx.slot}", "default": 0,
+                              "want_reply": False, "operations": [{"operation": "replace", "value": applied}]}])
+        self.applied_sent = (ctx.slot, applied)
+
     async def set_auth(self, ctx: BizHawkClientContext) -> None:
         if self.ap_name:
             ctx.auth = b64encode(self.ap_name).decode()
@@ -507,6 +515,8 @@ class ZoraClient(BizHawkClient):
             return
         ram, ram_after = snapshot(tables, values)
         self.hud_note_waiting(ctx, ram)
+        if zora_ap.checks_readable(ram):
+            await self.publish_applied(ctx, ram[zora_ap.RECEIVED_COUNT])
         if self.death_arrived:          # handed over once: the memory carries it from here
             self.death_arrived = False
             self.memory = zora_ap.death_received(self.memory)
